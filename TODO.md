@@ -108,8 +108,10 @@ la CI.
 - [x] 1. El paquete: estructura, herramientas, CI, el provider, el resolver, los atributos, `InvalidData`, los
       tests y el README.
 - [x] 2. Subir `main` a GitHub.
-- [ ] 3. Enviar el paquete a Packagist y activar su actualización automática (lo hace el autor).
-- [ ] 4. Publicar `v0.1.0`.
+- [x] 3. Enviar el paquete a Packagist y activar su actualización automática (lo hace el autor).
+- [x] 4. Publicar `v0.1.0`.
+
+Publicada en Packagist como `v0.1.0`.
 
 ## Más adelante
 
