@@ -12,7 +12,7 @@ The route only runs when the data is valid; otherwise the client gets a `422` wi
 
 ## Installation
 
-It needs PHP 8.4 and Touch 1.10 or later.
+It needs PHP 8.4 and Touch 1.12 or later.
 
 ```bash
 composer require ericktucto/touch-data
@@ -237,6 +237,10 @@ $kernel->addProvider(new DataProvider(cacheDir: dirname(__DIR__) . '/var/cache/d
 
 > **Empty the folder on each deploy.** The cache is not refreshed when a class changes. Leave `cacheDir` out while
 > developing.
+
+`DataProvider` is a `CachingProvider` of Touch, so a deploy step that [empties the caches of the
+providers](https://github.com/ericktucto/touch#service-providers) empties this folder too. Give it as an absolute path,
+as above: a relative one is not the same folder for the web server and for a command.
 
 > **Security:** Valinor `require`s the files of the cache, so whoever writes there runs code in your application. Keep
 > the folder outside the public directory and writable only by the application.

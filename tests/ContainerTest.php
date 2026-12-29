@@ -7,6 +7,7 @@ use DI\ContainerBuilder;
 use PHPUnit\Framework\Attributes\Test;
 use RuntimeException;
 use Touch\Application;
+use Touch\Core\Contracts\CachingProvider;
 use Touch\Data\Body;
 use Touch\Data\DataProvider;
 use Touch\Data\Tests\Fixtures\EmailShapes;
@@ -84,6 +85,21 @@ class ContainerTest extends TestCase
         clearstatcache();
         $this->assertSame($files, glob("{$this->folder}/*.php"));
         $this->assertSame([1_000_000], array_values(array_unique(array_map(filemtime(...), $files))));
+    }
+
+    #[Test]
+    public function the_provider_says_which_cache_directory_can_be_emptied(): void
+    {
+        $provider = new DataProvider($this->folder);
+
+        $this->assertInstanceOf(CachingProvider::class, $provider);
+        $this->assertSame([$this->folder], $provider->cacheDirectories());
+    }
+
+    #[Test]
+    public function without_a_cache_directory_there_is_nothing_to_empty(): void
+    {
+        $this->assertSame([], (new DataProvider())->cacheDirectories());
     }
 
     #[Test]

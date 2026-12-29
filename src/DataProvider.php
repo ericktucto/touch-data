@@ -5,6 +5,7 @@ namespace Touch\Data;
 use DI\ContainerBuilder;
 use RuntimeException;
 use Touch\Core\Contracts\AbstractServiceProvider;
+use Touch\Core\Contracts\CachingProvider;
 use Touch\Http\ArgumentResolver;
 
 use function DI\autowire;
@@ -14,12 +15,13 @@ use function DI\autowire;
  *
  * @api
  */
-final class DataProvider extends AbstractServiceProvider
+final class DataProvider extends AbstractServiceProvider implements CachingProvider
 {
     /**
-     * @param string|null $cacheDir folder where Valinor keeps what it reads from the classes, for production. It is not
-     * refreshed when a class changes: empty it on each deploy. Valinor runs the PHP files in it, so only the
-     * application must be able to write there, and it must not be public.
+     * @param string|null $cacheDir folder where Valinor keeps what it reads from the classes, for production. Give an
+     * absolute one: a relative one depends on the current directory. It is not refreshed when a class changes: empty it
+     * on each deploy (tools that empty the caches of the providers, see CachingProvider, empty it too). Valinor runs
+     * the PHP files in it, so only the application must be able to write there, and it must not be public.
      */
     public function __construct(private readonly ?string $cacheDir = null) {}
 
@@ -31,6 +33,12 @@ final class DataProvider extends AbstractServiceProvider
         }
         $resolver = autowire(DataArguments::class)->constructorParameter('cacheDir', $this->cacheDir);
         $builder->addDefinitions([ArgumentResolver::class => $resolver]);
+    }
+
+    #[\Override]
+    public function cacheDirectories(): array
+    {
+        return $this->cacheDir === null ? [] : [$this->cacheDir];
     }
 
     /** Fails when the application is created, not later in every route that asks for data. */
