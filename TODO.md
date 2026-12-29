@@ -113,6 +113,32 @@ la CI.
 
 Publicada en Packagist como `v0.1.0`.
 
+### `v0.2.0`: la caché de Valinor para quien vacía las cachés
+
+**Por qué.** `touch-console` tendrá `cache:clear`, que vacía las cachés que declaran los providers con
+`CachingProvider`, la interfaz de Touch `v1.12.0`. El autor lo decidió el 2026-12-29: así no hay que configurar las
+carpetas a mano, y no se tocan las sesiones ni los límites de peticiones. El plan entero está en el `TODO.md` de
+Touch, en "`touch-console` `v0.1.0`, con Touch `v1.12.0`".
+
+**Objetivo:** que `DataProvider` diga cuál es su carpeta de caché.
+
+**Terminado cuando:** `DataProvider` implemente `CachingProvider` con tests, y `composer check` siga en verde.
+
+#### Decisiones
+
+1. **`cacheDirectories()` devuelve `cacheDir`, o `[]` sin ella**, tal como se dio. Como pide la interfaz, la carpeta
+   tiene que ser absoluta: una relativa se lee contra la carpeta actual, que no es la misma en el servidor web que en
+   un comando. Lo dicen el docblock y el README.
+2. **Pide Touch `^1.12`**, la primera versión con `CachingProvider`.
+3. **Versión `v0.2.0`**: antes de la 1.0, una función nueva es una versión menor.
+
+#### Pasos
+
+- [x] 1. `DataProvider` implementa `CachingProvider`, con tests y el README.
+- [x] 2. Publicar `v0.2.0`.
+
+Publicada en Packagist como `v0.2.0`.
+
 ## Más adelante
 
 - [ ] Más reglas (`Url`, `Uuid`, rangos de `float`), si hacen falta.
