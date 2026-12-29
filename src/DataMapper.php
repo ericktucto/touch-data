@@ -6,6 +6,7 @@ use CuyZ\Valinor\Cache\FileSystemCache;
 use CuyZ\Valinor\Mapper\MappingError;
 use CuyZ\Valinor\Mapper\TreeMapper;
 use CuyZ\Valinor\MapperBuilder;
+use Psr\Http\Message\UploadedFileInterface;
 use ReflectionClass;
 use ReflectionNamedType;
 use ReflectionParameter;
@@ -28,7 +29,10 @@ final class DataMapper
         /** @psalm-suppress InvalidArgument */
         $builder = (new MapperBuilder())
             ->allowSuperfluousKeys()
-            ->registerConverter(FiniteFloat::check(...));
+            ->registerConverter(FiniteFloat::check(...))
+            ->registerConverter(FileUpload::check(...))
+            // Before check(), which does not take null: see orNull().
+            ->registerConverter(FileUpload::orNull(...), 1);
         if ($cacheDir !== null) {
             $builder = $builder->withCache(new FileSystemCache($cacheDir));
         }
@@ -81,8 +85,9 @@ final class DataMapper
     }
 
     /**
-     * An empty HTML input is sent as `""`: it counts as not sent, so that a default applies, a nullable field is null
-     * and a required one says it is required. The same goes for a group, such as `address[city]`, left all empty.
+     * An empty HTML input is sent as `""`, and an empty file input as a file with `UPLOAD_ERR_NO_FILE`: they count as
+     * not sent, so that a default applies, a nullable field is null and a required one says it is required. The same
+     * goes for a group, such as `address[city]`, left all empty.
      */
     private function withoutEmptyFields(array $data): array
     {
@@ -91,7 +96,8 @@ final class DataMapper
             if (is_array($value)) {
                 $value = $this->withoutEmptyFields($value);
             }
-            if ($value !== '' && $value !== []) {
+            $noFile = $value instanceof UploadedFileInterface && $value->getError() === UPLOAD_ERR_NO_FILE;
+            if ($value !== '' && $value !== [] && !$noFile) {
                 $kept[$name] = $value;
             }
         }

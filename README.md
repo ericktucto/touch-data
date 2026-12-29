@@ -62,7 +62,7 @@ final class CreateUser
 
 ### The body
 
-`#[Body]` gives the whole body, a form or JSON (what `body()` of Touch gives), as an object of the class:
+`#[Body]` gives the whole body, a form (with its [files](#files)) or JSON, as an object of the class:
 
 ```php
 use Touch\Data\Body;
@@ -70,6 +70,88 @@ use Touch\Http\Response;
 
 $app->route()->post('/users', fn(#[Body] CreateUser $user) => Response::created(['email' => $user->email], '/users/1'));
 ```
+
+### Files
+
+The files of a `multipart/form-data` form arrive with `#[Body]`, next to its text. Type the property as PSR-7's
+`UploadedFileInterface`:
+
+```php
+use Psr\Http\Message\UploadedFileInterface;
+use Touch\Data\MaxSize;
+use Touch\Data\MediaType;
+
+final class NewAvatar
+{
+    public function __construct(
+        public readonly string $name,
+        #[MaxSize('2M')]
+        #[MediaType('image/png', 'image/jpeg')]
+        public readonly UploadedFileInterface $photo,
+    ) {}
+}
+
+$app->route()->post('/avatar', fn(#[Body] NewAvatar $data) => ['size' => $data->photo->getSize()]);
+```
+
+An optional file is `?UploadedFileInterface $cover = null`, and the files of a `photos[]` input are a list:
+
+```php
+final class NewAlbum
+{
+    /** @param list<UploadedFileInterface> $photos */
+    public function __construct(
+        public readonly array $photos = [],
+        public readonly ?UploadedFileInterface $cover = null,
+    ) {}
+}
+```
+
+A file can also be inside a nested object, such as `profile[avatar]`. An empty file input counts as not sent, like an
+empty text input. The route only gets files that were uploaded well:
+
+| What happens                                    | Answer                                        |
+|-------------------------------------------------|-----------------------------------------------|
+| A text where a file goes                        | `422` "Must be a file."                       |
+| The file is larger than PHP or the form allows  | `422` "The file is too large."                |
+| The upload was cut off                          | `422` "The file was not uploaded completely." |
+| The server failed, such as a disk not writable  | `500`, with the reason in the log             |
+
+Two [rules](#rules) check a file:
+
+| Attribute                               | The file                                                      |
+|-----------------------------------------|---------------------------------------------------------------|
+| `#[MaxSize('2M')]`                      | weighs at most that: bytes, or `K`, `M`, `G` as in `php.ini`  |
+| `#[MediaType('image/png', 'text/csv')]` | is of one of those types, told by its content with `fileinfo` |
+
+They work on `UploadedFileInterface` and `?UploadedFileInterface` properties, but **not on a list**: Valinor skips
+them there without any warning. Check the files of a list in the constructor:
+
+```php
+use Psr\Http\Message\UploadedFileInterface;
+use Touch\Data\InvalidData;
+
+final class Photos
+{
+    /** @param list<UploadedFileInterface> $photos */
+    public function __construct(public readonly array $photos)
+    {
+        foreach ($photos as $photo) {
+            if ($photo->getSize() === null || $photo->getSize() > 2 * 1024 * 1024) {
+                throw new InvalidData('Each photo must be at most 2 MB.');
+            }
+        }
+    }
+}
+```
+
+Keep in mind:
+
+- **The limits of `php.ini` come first:** `upload_max_filesize` for each file and `post_max_size` for the whole body.
+  Over `post_max_size`, PHP throws everything away and the client gets "This field is required." for every field.
+- **Do not trust what the client says about a file:** never save it with the name or the type it sends
+  (`getClientFilename()`, `getClientMediaType()`), and do not leave it in the public directory.
+- **Do not accept `image/svg+xml` if you serve the files:** an SVG can carry scripts.
 
 ### The query
 
@@ -191,6 +273,7 @@ for strings does not run on a `list<string>` either. Test every rule with a valu
 | `422`  | The body or the query is not valid                                |
 | `404`  | A value of the path is not of the type of its parameter           |
 | `400`  | The JSON body is malformed                                        |
+| `500`  | The server could not keep an uploaded file (see [Files](#files))  |
 
 The `422` is the one of Touch's `ValidationException`, with the errors of the body and the query together:
 

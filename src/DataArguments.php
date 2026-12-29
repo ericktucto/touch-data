@@ -120,18 +120,37 @@ final class DataArguments implements ArgumentResolver
         };
     }
 
-    /** A form only has text, so it is converted; JSON has types, so they must be right. */
+    /** A form only has text and files, so its text is converted; JSON has types, so they must be right. */
     private function fromBody(ReflectionParameter $parameter, ServerRequestInterface $request): object
     {
         if (!$request instanceof Request) {
             throw new LogicException('#[Body] needs the request to be a ' . Request::class);
         }
         $class = $this->classOf($parameter);
-        $form = $request->getParsedBody();
+        $text = $request->getParsedBody();
+        // PHP gives the files of a form apart from its text.
+        $form = $this->withFiles(is_array($text) ? $text : [], $request->getUploadedFiles());
 
-        return is_array($form) && $form !== []
+        return $form !== []
             ? $this->mapper->fromText($class, $form)
             : $this->mapper->fromJson($class, $request->body());
+    }
+
+    /** Puts each file in its place among the text of the form. A file wins over a text with the same name. */
+    private function withFiles(array $text, array $files): array
+    {
+        foreach ($files as $name => $file) {
+            $text[$name] = is_array($file)
+                ? $this->withFiles(is_array($text[$name] ?? null) ? $text[$name] : [], $file)
+                : $file;
+        }
+
+        // A list must stay a list: `items[0]` may only have a file, and would be added after an `items[1]` with text.
+        if (array_filter(array_keys($text), is_string(...)) === []) {
+            ksort($text);
+        }
+
+        return $text;
     }
 
     /** @return class-string */

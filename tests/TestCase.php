@@ -51,6 +51,20 @@ abstract class TestCase extends BaseTestCase
         return $app->handle((new Request('POST', $path, $headers))->withParsedBody($fields));
     }
 
+    /**
+     * A `multipart/form-data` form, as PHP gives it: the text in the parsed body and the files apart.
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $files
+     */
+    protected function upload(Application $app, string $path, array $fields, array $files): ResponseInterface
+    {
+        $request = new Request('POST', $path, ['Content-Type' => 'multipart/form-data; boundary=x']);
+        parse_str($request->getUri()->getQuery(), $query);
+
+        return $app->handle($request->withQueryParams($query)->withParsedBody($fields)->withUploadedFiles($files));
+    }
+
     protected function get(Application $app, string $path): ResponseInterface
     {
         $request = new Request('GET', $path);

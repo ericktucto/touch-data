@@ -139,8 +139,99 @@ Touch, en "`touch-console` `v0.1.0`, con Touch `v1.12.0`".
 
 Publicada en Packagist como `v0.2.0`.
 
+### `v0.3.0`: archivos subidos en el DTO
+
+**Por qué.** Un formulario `multipart/form-data` trae el texto en `getParsedBody()` y los archivos aparte, en
+`getUploadedFiles()`. `#[Body]` solo leía el texto, así que una ruta que recibe una foto tenía que pedir también la
+petición y revisar el archivo a mano. El 2026-12-29 el autor pidió hacerlo sin él, por la ruta más obvia y legible
+para quien lo usa.
+
+**Objetivo:** que un DTO declare un archivo como un campo más, y lo reciba ya revisado:
+
+```php
+final class NewAvatar
+{
+    public function __construct(
+        public readonly string $name,
+        #[MaxSize('2M')] #[MediaType('image/png', 'image/jpeg')] public readonly UploadedFileInterface $photo,
+    ) {}
+}
+
+$app->route()->post('/avatar', fn(#[Body] NewAvatar $data) => ...);
+```
+
+**Terminado cuando:** funcione con tests de punta a punta, también los errores de subida; las rutas sin archivos
+respondan igual; y `composer check` siga en verde.
+
+#### Decisiones
+
+1. **Los archivos llegan con `#[Body]`, junto con el texto del formulario.** No hay un atributo nuevo para pedirlos:
+   un formulario es uno solo para quien lo envía, y así lo recibe la ruta. Un campo con el tipo de PSR-7,
+   `UploadedFileInterface`, recibe el archivo; `?UploadedFileInterface $cover = null`, uno opcional; y
+   `list<UploadedFileInterface>`, los de un `photos[]`. También dentro de un objeto anidado (`profile[avatar]`). Si
+   un texto y un archivo tienen el mismo nombre, gana el archivo. El tipo es la interfaz, no una clase de Guzzle.
+2. **Un input de archivo vacío no cuenta como enviado**, igual que un input de texto vacío: el navegador lo manda
+   con `UPLOAD_ERR_NO_FILE`. Así se aplica el valor por defecto, un campo nullable queda en `null` y uno obligatorio
+   dice que es obligatorio.
+3. **Un archivo que no subió bien no llega a la ruta.** Lo revisa un convertidor de Valinor para todo
+   `UploadedFileInterface`, como `FiniteFloat` con los `float`:
+   - un texto donde va un archivo: `422`, "Must be a file.";
+   - más grande que lo que permite PHP (`UPLOAD_ERR_INI_SIZE`, `UPLOAD_ERR_FORM_SIZE`): `422`, "The file is too
+     large.";
+   - cortado a medio camino (`UPLOAD_ERR_PARTIAL`): `422`, "The file was not uploaded completely.";
+   - sin carpeta temporal, sin poder escribirla o parado por una extensión de PHP (`UPLOAD_ERR_NO_TMP_DIR`,
+     `UPLOAD_ERR_CANT_WRITE`, `UPLOAD_ERR_EXTENSION`): un `500` con el motivo en el log. Es un fallo del servidor, y
+     el cliente no puede arreglarlo.
+4. **Dos reglas, como atributos, igual que `#[Length]`:**
+   - `#[MaxSize('2M')]`: el archivo pesa como mucho eso. En bytes, o con `K`, `M` o `G` (de 1024, como en
+     `php.ini`), así se lee igual que `upload_max_filesize`. Un formato que no es válido es un `LogicException`, como
+     una expresión mal escrita en `#[Pattern]`. Mensaje: "Must be at most 2 MB.".
+   - `#[MediaType('image/png', 'image/jpeg')]`: el tipo real del archivo, que se lee de su contenido con `finfo`.
+     `getClientMediaType()` lo pone el cliente, así que no sirve para revisarlo. Mensaje: "Must be a file of type:
+     image/png, image/jpeg.".
+   - Las dos llaman primero a `$next`: así solo ven archivos que subieron bien.
+   - Como las reglas de texto, Valinor las ignora sin avisar en una lista: los archivos de un
+     `list<UploadedFileInterface>` se revisan en el constructor, con `InvalidData`. Lo dice el README.
+5. **`ext-fileinfo` pasa a `require`**: viene activada en PHP, y así `#[MediaType]` no falla en producción.
+6. **El README** tiene una sección para los archivos, con:
+   - los límites de `php.ini`: si el cuerpo entero pasa de `post_max_size`, PHP descarta todo, y el cliente recibe
+     "This field is required." en cada campo;
+   - el aviso que ya da Touch: no guardar el archivo con el nombre ni el tipo que manda el cliente, y no dejarlo en
+     la carpeta pública;
+   - no aceptar `image/svg+xml` si se sirven los archivos: un SVG puede llevar scripts.
+7. **Versión `v0.3.0`**: antes de la 1.0, una función nueva es una versión menor. Sigue pidiendo Touch `^1.12`, que
+   ya normaliza los archivos de PSR-7.
+
+#### Decidido al implementar y en la revisión
+
+- **Dos convertidores para los archivos, no uno.** Valinor llama al de `UploadedFileInterface` también con `null`,
+  incluso en un `?UploadedFileInterface`, y un JSON `{"photo": null}` daba un `500`. `FileUpload::orNull()`, que solo
+  usa donde cabe un `null`, lo deja pasar antes. Ahora el obligatorio dice "This field is required." y el nullable
+  queda en `null`.
+- **Un `?UploadedFileInterface` sin valor por defecto es obligatorio**, como ya pasa con `?int $age` en el texto.
+  Para que sea opcional, `= null`, que es como lo muestra el README.
+- **El texto y los archivos se juntan con un método propio, no con `array_replace_recursive`.** Con él, `items[0]`
+  con solo un archivo quedaba después de `items[1]` con texto, y la lista daba "Must be a list.". Ahora las claves
+  enteras se ordenan, también las de un mapa `array<int, X>` que llegue en un formulario. Es inofensivo.
+- **Un `#[MaxSize]` que no cabe en un `int`** (`'99999999999999999999G'`) es un `LogicException`, como uno mal
+  escrito. Antes daba un `TypeError`, Valinor descartaba el atributo y el archivo pasaba sin límite.
+- **`#[MediaType]` con un stream que no se puede rebobinar es un `500`**: la ruta recibiría el archivo sin su
+  principio. Los archivos que sube PHP sí se pueden rebobinar.
+- **Con las dos reglas en un campo, se ve un solo error**: cada una revisa después de `$next`, así que la última en
+  el código revisa primero, y si falla, la otra ya no revisa.
+- Probado también con `php -S` y `curl`. Pasaron:
+  - un PNG real, también si el cliente dice que es `text/plain`, y la ruta lo recibe entero;
+  - un texto con nombre `.png`, que no pasa;
+  - el input de archivo vacío;
+  - una lista con archivos y texto en filas distintas.
+
+#### Pasos
+
+- [x] 1. Archivos en `#[Body]`, sus errores de subida y las reglas `#[MaxSize]` y `#[MediaType]`, con tests y el
+      README.
+- [ ] 2. Publicar `v0.3.0`.
+
 ## Más adelante
 
 - [ ] Más reglas (`Url`, `Uuid`, rangos de `float`), si hacen falta.
 - [ ] Mensajes traducidos.
-- [ ] Archivos subidos (`getUploadedFiles()`) en el DTO.
