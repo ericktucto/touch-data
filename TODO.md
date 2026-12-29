@@ -229,7 +229,9 @@ respondan igual; y `composer check` siga en verde.
 
 - [x] 1. Archivos en `#[Body]`, sus errores de subida y las reglas `#[MaxSize]` y `#[MediaType]`, con tests y el
       README.
-- [ ] 2. Publicar `v0.3.0`.
+- [x] 2. Publicar `v0.3.0`.
+
+Publicada en Packagist como `v0.3.0`.
 
 ## Más adelante
 
